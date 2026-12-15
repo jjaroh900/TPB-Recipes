@@ -69,8 +69,8 @@ export async function importRecipe(raw,fetcher=fetch){
  }catch(e){if(e instanceof ImportError)throw e;throw new ImportError('Could not download the recipe. Try again or enter it manually.',502);}finally{clearTimeout(timer);}
 }
 
-export async function importWithBrowser(raw,browser){
- try{return await importRecipe(raw)}catch(original){
+export async function importWithBrowser(raw,browser,fetcher=fetch){
+ try{return await importRecipe(raw,fetcher)}catch(original){
   if(!(original instanceof ImportError)||!browser?.quickAction||typeof raw!=='string'||!/^The recipe website returned HTTP (403)\./.test(original.message))throw original;
   const url=recipeURL(raw.trim());
   // Scope this fallback to public Food Network recipe pages only; restrict all browser navigation.
