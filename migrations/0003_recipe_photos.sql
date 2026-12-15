@@ -11,3 +11,9 @@ CREATE TRIGGER recipe_photos_limit BEFORE INSERT ON recipe_photos BEGIN
  SELECT CASE WHEN (SELECT count(*) FROM recipe_photos WHERE recipe_id=NEW.recipe_id)>=5 THEN RAISE(ABORT,'photo_recipe_limit') END;
  SELECT CASE WHEN coalesce((SELECT sum(bytes) FROM recipe_photos),0)+NEW.bytes>1000000000 THEN RAISE(ABORT,'photo_storage_limit') END;
 END;
+
+-- App-level monthly budget, shared by all cookbook users (UTC).
+CREATE TABLE photo_usage (
+ month TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('read','write')),
+ used INTEGER NOT NULL CHECK(used>=0), PRIMARY KEY(month,kind)
+);
