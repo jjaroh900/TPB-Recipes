@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decodeJPEG,photos} from '../src/recipe-photos.js';
+import {decodeJPEG,photos,reservePhotoOperation,PHOTO_LIMITS} from '../src/recipe-photos.js';
 import {makeDB} from './sqlite-adapter.js';
 const jpg=Uint8Array.from([255,216,255,224,0,2,255,217]);
 const image='data:image/jpeg;base64,'+Buffer.from(jpg).toString('base64');
@@ -25,4 +25,14 @@ test('upload and manage photos in a private bucket with five-photo limit',async(
  const result=await photos(request(),env,[...path,id]);assert.equal(result.headers.get('content-type'),'image/jpeg');assert.deepEqual(new Uint8Array(await result.arrayBuffer()),jpg);
  list=await (await photos(request('POST'),env,[...path,id],async()=>({action:'remove'}))).json();assert.equal(list.length,4);assert.equal(objects.size,4);
  await assert.rejects(()=>photos(request(),env,[...path,id]),e=>e.status===404);
+});
+
+test('monthly quotas fail closed and reset independently for each UTC month',async()=>{
+ const DB=makeDB();
+ await reservePhotoOperation(DB,'read',PHOTO_LIMITS.read,'2026-12');
+ await assert.rejects(()=>reservePhotoOperation(DB,'read',1,'2026-12'),e=>e.status===429);
+ await reservePhotoOperation(DB,'write',PHOTO_LIMITS.write-1,'2026-12');
+ await assert.rejects(()=>reservePhotoOperation(DB,'write',2,'2026-12'),e=>e.status===429);
+ await reservePhotoOperation(DB,'write',1,'2026-12');
+ await reservePhotoOperation(DB,'read',1,'2027-01');
 });
