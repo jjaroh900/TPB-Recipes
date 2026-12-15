@@ -21,5 +21,11 @@
   },
   "ai": {
     "binding": "AI"
-  }
+  },
+  "r2_buckets": [
+    {
+      "binding": "PHOTOS",
+      "bucket_name": "tpb-recipe-photos"
+    }
+  ]
 }
