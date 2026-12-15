@@ -44,7 +44,7 @@ export function extractRecipe(html,source){
  if(!r)throw new ImportError('No complete recipe was found on that page. Open the actual recipe page, or enter it manually.');
  const warnings=[];const title=clean(r.name),ingredients=array(r.recipeIngredient).map(ingredient).filter(i=>i.name),instructions=steps(r.recipeInstructions);
  if(ingredients.length>100||instructions.length>100||ingredients.some(i=>i.name.length>250)||instructions.some(s=>s.length>2000)||title.length>120)throw new ImportError('This recipe exceeds the editor limits. Please enter it manually rather than losing ingredients or instructions.');
- const yieldValue=array(r.recipeYield).map(String).join(' ');const n=yieldValue.match(/\d+/);const servings=n?Math.max(1,Math.min(1000,Number(n[0]))):4;
+ const yieldValue=array(r.recipeYield).map(String).join(' ');const n=yieldValue.match(/\d+/);const servings=n?Math.max(1,Math.min(1000,Number(n[0])*(/\bdozen\b/i.test(yieldValue)?12:1))):4;
  if(!n||/\d+\s*[-–]\s*\d+/.test(yieldValue)||!/\bservings?\b/i.test(yieldValue))warnings.push('Check servings against the original yield'+(yieldValue?': '+yieldValue:'.'));
  const prep=minutes(r.prepTime),cook=minutes(r.cookTime);if(!r.prepTime||!r.cookTime)warnings.push('Check prep and cook times; missing values are set to zero.');
  const nutrition=['calories','proteinContent','carbohydrateContent','fatContent','fiberContent','sugarContent','sodiumContent'].map(k=>[k,clean(r.nutrition?.[k])]).filter(([,v])=>v).map(([k,v])=>k.replace(/Content$/,'')+': '+v).join('; ');
@@ -58,9 +58,9 @@ export async function importRecipe(raw,fetcher=fetch){
  let u=recipeURL(raw.trim());const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
  try{
   for(let i=0;i<5;i++){
-   const res=await fetcher(u.href,{redirect:'manual',signal:controller.signal,headers:{Accept:'text/html,application/xhtml+xml','User-Agent':'TPB-Recipes/1.0 (personal recipe importer)'}});
+   const res=await fetcher(u.href,{redirect:'manual',signal:controller.signal,headers:{Accept:'text/html,application/xhtml+xml','User-Agent':'Mozilla/5.0 (compatible; TPB-Recipes/1.0)','Accept-Language':'en-US,en;q=0.9'}});
    if([301,302,303,307,308].includes(res.status)){const loc=res.headers.get('location');await res.body?.cancel();if(!loc)throw new ImportError('The website returned an invalid redirect.');u=recipeURL(loc,u.href);continue;}
-   if(!res.ok||!/(text\/html|application\/xhtml\+xml)/i.test(res.headers.get('content-type')||'')){await res.body?.cancel();throw new ImportError('The website did not return a readable recipe page. It may block automatic imports.');}
+   if(!res.ok){await res.body?.cancel();throw new ImportError('The recipe website returned HTTP '+res.status+'. '+([401,403,429].includes(res.status)?'It may restrict automated imports. Open the original recipe or enter it manually.':'Try again or check the original recipe link.'));}if(!/(text\/html|application\/xhtml\+xml)/i.test(res.headers.get('content-type')||'')){await res.body?.cancel();throw new ImportError('The website returned a non-HTML response instead of a recipe page.');}
    const reader=res.body?.getReader();if(!reader)throw new ImportError('The website returned an empty page.');
    const decoder=new TextDecoder();let html='',size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2500000){await reader.cancel();throw new ImportError('The page is too large to import. Try another recipe link.');}html+=decoder.decode(value,{stream:true});}html+=decoder.decode();
    return extractRecipe(html,u.href);
