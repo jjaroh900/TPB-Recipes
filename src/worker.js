@@ -1,4 +1,4 @@
-import { importRecipe, ImportError } from './recipe-import.js';
+import { importWithBrowser, ImportError } from './recipe-import.js';
 const categories=['Breakfast','Lunch','Dinner','Grilling','Sides','Desserts','Snacks','Drinks','Other'];
 const headers={'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex, nofollow','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
@@ -14,7 +14,7 @@ async function body(req){if(!req.headers.get('content-type')?.startsWith('applic
 function equal(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
 async function api(req,env,url){if(typeof env.COOKBOOK_KEY!=='string'||!env.COOKBOOK_KEY.trim())fail(503,'Cookbook access is unavailable: the Worker has no usable COOKBOOK_KEY secret. Ask the owner to check the production secret.');if(env.COOKBOOK_KEY.length<6)fail(503,'Cookbook access is unavailable: the configured password must have at least 6 characters. Ask the owner to update it.');if(!equal(req.headers.get('x-cookbook-key'),env.COOKBOOK_KEY))fail(401,'Open the cookbook invitation link to continue.');const method=req.method;if(!['GET','POST','PUT'].includes(method))fail(405,'Method not allowed.');if(method!=='GET'&&req.headers.get('origin')&&req.headers.get('origin')!==url.origin)fail(403,'Cross-origin changes are not permitted.');const db=env.DB,p=url.pathname.split('/').filter(Boolean);const query=(s,...args)=>db.prepare(s).bind(...args);const now=()=>new Date().toISOString();const get=async id=>{const r=await query('SELECT * FROM recipes WHERE id=?',id).first();if(!r)fail(404,'Recipe not found.');return r};const changed=r=>{if(!r.meta.changes)fail(409,'Someone updated this recipe. Reload before saving again.');};
  if(p.length===2&&p[1]==='import-recipe'&&method==='POST'){
-  const b=await body(req);let result;try{result=await importRecipe(b?.url)}catch(e){if(e instanceof ImportError)fail(e.status,e.message);throw e}
+  const b=await body(req);let result;try{result=await importWithBrowser(b?.url,env.BROWSER)}catch(e){if(e instanceof ImportError)fail(e.status,e.message);throw e}
   validate(result.recipe);
   const matches=await query('SELECT id,title,deleted FROM recipes WHERE lower(title)=lower(?) OR instr(description,?)>0 LIMIT 10',result.recipe.title,'Source: '+result.sourceURL).all();
   return json({...result,duplicates:matches.results});
