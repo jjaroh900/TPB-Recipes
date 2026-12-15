@@ -30,7 +30,7 @@ export function ingredient(line){
  const name=unit?rest.slice(unit[0].length).trim():rest;
  return name?{amount:q[1].trim(),unit:unit?unit[1]:'',name}:{amount:'',unit:'',name:s};
 }
-function minutes(v){const m=typeof v==='string'&&v.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i);return m?Math.min(10080,Number(m[1]||0)*1440+Number(m[2]||0)*60+Number(m[3]||0)+Math.ceil(Number(m[4]||0)/60)):0;}
+function minutes(v){const m=typeof v==='string'&&v.match(/^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/i);return m&&!Number(m[1])&&!Number(m[2])?Math.min(10080,Number(m[3]||0)*1440+Number(m[4]||0)*60+Number(m[5]||0)+Math.ceil(Number(m[6]||0)/60)):0;}
 function category(v){const s=array(v).join(' ').toLowerCase();for(const [re,c] of [[/breakfast|brunch/,'Breakfast'],[/dessert|cookie|cake|sweet/,'Desserts'],[/drink|beverage|cocktail/,'Drinks'],[/appetizer|snack/,'Snacks'],[/side/,'Sides'],[/grill|barbecue/,'Grilling'],[/lunch/,'Lunch'],[/dinner|main|entree|entrée/,'Dinner']])if(re.test(s))return c;return 'Other';}
 function tags(r,instructions){const s=[r.name,array(r.cookingMethod).join(' '),array(r.keywords).join(' '),...instructions].join(' ').toLowerCase();return [[/\binstant pot\b|\bpressure cook/,'Instant Pot'],[/\bslow cook|\bcrock[- ]?pot/,'Slow Cooker'],[/\bair fry/,'Air Fryer'],[/\bpreheat.*\boven\b|\bbake\b|\broast in the oven\b/,'Oven'],[/\bstovetop\b|\bskillet\b|\bsaucepan\b|\bbring to a boil\b/,'Stovetop'],[/\bgrill(?:ing)?\b/,'Grill'],[/\bsmoker\b/,'Smoker'],[/\bmicrowave\b/,'Microwave'],[/\bno[- ]cook\b/,'No Cook']].filter(([re])=>re.test(s)).map(([,t])=>t);}
 function canonical(u){const url=new URL(u);for(const k of [...url.searchParams.keys()])if(/^utm_|^(fbclid|gclid|ref)$/i.test(k))url.searchParams.delete(k);url.hash='';return url.href;}
@@ -46,9 +46,9 @@ export function extractRecipe(html,source){
  if(ingredients.length>100||instructions.length>100||ingredients.some(i=>i.name.length>250)||instructions.some(s=>s.length>2000)||title.length>120)throw new ImportError('This recipe exceeds the editor limits. Please enter it manually rather than losing ingredients or instructions.');
  const yieldValue=array(r.recipeYield).map(String).join(' ');const n=yieldValue.match(/\d+/);const servings=n?Math.max(1,Math.min(1000,Number(n[0])*(/\bdozen\b/i.test(yieldValue)?12:1))):4;
  if(!n||/\d+\s*[-–]\s*\d+/.test(yieldValue)||!/\bservings?\b/i.test(yieldValue))warnings.push('Check servings against the original yield'+(yieldValue?': '+yieldValue:'.'));
- const prep=minutes(r.prepTime),cook=minutes(r.cookTime);if(!r.prepTime||!r.cookTime)warnings.push('Check prep and cook times; missing values are set to zero.');
+ const prep=minutes(r.prepTime),cook=minutes(r.cookTime),total=minutes(r.totalTime);if(!r.prepTime||!r.cookTime)warnings.push('Check prep and cook times; missing values are set to zero.');if(total>prep+cook)warnings.push('Original total time is '+total+' minutes, including '+(total-prep-cook)+' additional minutes (such as chilling or resting).');
  const nutrition=['calories','proteinContent','carbohydrateContent','fatContent','fiberContent','sugarContent','sodiumContent'].map(k=>[k,clean(r.nutrition?.[k])]).filter(([,v])=>v).map(([k,v])=>k.replace(/Content$/,'')+': '+v).join('; ');
- const sourceURL=canonical(source);const suffix='\n\nSource: '+sourceURL+(nutrition?'\nNutrition (as published): '+nutrition:'');
+ const sourceURL=canonical(source);const suffix='\n\nSource: '+sourceURL+(total>prep+cook?'\nTotal time: '+total+' minutes (includes inactive time).':'')+(nutrition?'\nNutrition (as published): '+nutrition:'');
  const description=clean(r.description).slice(0,Math.max(0,2000-suffix.length))+suffix;
  if(description.length>2000)throw new ImportError('The source URL or nutrition information is too long. Try a shorter recipe link.');
  return {recipe:{title,category:category(r.recipeCategory),description:description.trim(),servings,prep,cook,ingredients,steps:instructions,tags:tags(r,instructions)},sourceURL,warnings};
