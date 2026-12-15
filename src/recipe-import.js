@@ -68,3 +68,29 @@ export async function importRecipe(raw,fetcher=fetch){
   throw new ImportError('The recipe redirected too many times.');
  }catch(e){if(e instanceof ImportError)throw e;throw new ImportError('Could not download the recipe. Try again or enter it manually.',502);}finally{clearTimeout(timer);}
 }
+
+export async function importWithBrowser(raw,browser){
+ try{return await importRecipe(raw)}catch(original){
+  if(!(original instanceof ImportError)||!browser?.quickAction||typeof raw!=='string'||!/^The recipe website returned HTTP (403)\./.test(original.message))throw original;
+  const url=recipeURL(raw.trim());
+  // Scope this fallback to public Food Network recipe pages only; restrict all browser navigation.
+  if(!/^(?:www\.)?foodnetwork\.com$/.test(url.hostname)||!url.pathname.startsWith('/recipes/'))throw original;
+  let response,data;
+  try{
+   response=await browser.quickAction('content',{
+    url:url.href,setJavaScriptEnabled:false,
+    allowRequestPattern:['^https://(?:www\\.)?foodnetwork\\.com/recipes/'],
+    allowResourceTypes:['document'],
+    gotoOptions:{waitUntil:'domcontentloaded',timeout:10000},actionTimeout:12000
+   });
+   if(response.status===429)throw new ImportError('The browser import allowance is temporarily exhausted. Try later or add the recipe manually.',429);
+   if(!response.ok)throw new ImportError('Browser import is temporarily unavailable. You can still enter this recipe manually.',502);
+   data=await response.json();
+  }catch(e){if(e instanceof ImportError)throw e;throw new ImportError('Browser import is temporarily unavailable. You can still enter this recipe manually.',502);}
+  if(!data.success||typeof data.result!=='string'||data.result.length>2500000)throw new ImportError('The browser did not return a usable recipe page. Enter it manually.');
+  if(data.meta?.status>=400)throw new ImportError('Food Network also rejected the browser request. Open the original recipe and enter it manually.');
+  const final=recipeURL(data.meta?.finalUrl||url.href);
+  if(!/^(?:www\.)?foodnetwork\.com$/.test(final.hostname)||!final.pathname.startsWith('/recipes/'))throw new ImportError('The recipe redirected outside Food Network.');
+  return extractRecipe(data.result,final.href);
+ }
+}
