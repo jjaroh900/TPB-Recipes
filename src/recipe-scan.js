@@ -7,10 +7,15 @@ const prompt='Transcribe ONE recipe from the attached recipe photographs in page
 const clean=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
 const lines=(v,maxLen)=>Array.isArray(v)?v.filter(s=>typeof s==='string').map(s=>clean(s,maxLen)).filter(Boolean).slice(0,100):[];
 export function parseScan(result){
- let value=result?.choices?.[0]?.message?.content??result?.response;
- if(typeof value!=='string')throw new ScanError('The scanner did not return readable recipe data. Try a clearer photo.');
+ const payload=result?.result??result;
+ const choice=payload?.choices?.[0];
+ if(choice?.finish_reason==='length')throw new ScanError('The scanner ran out of room while reading the recipe. Try fewer pages at once or crop out unrelated text; your photos are still selected.');
+ let value=choice?.message?.content??payload?.response;
+ if(Array.isArray(value))value=value.filter(p=>p?.type==='text').map(p=>p.text).join('');
+ if(typeof value!=='string')throw new ScanError('The scanner did not return readable recipe data. Try again; your photos are still selected.');
  value=value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
- let raw;try{raw=JSON.parse(value)}catch{throw new ScanError('The scanner could not finish reading the recipe. Try a clearer photo or fewer pages.');}
+ let raw;try{raw=JSON.parse(value)}catch{throw new ScanError('The scanner returned incomplete recipe data. Try again or crop unrelated text; your photos are still selected.');}
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new ScanError('The scanner did not return a recipe. Try a clearer photo.');
  const title=clean(raw?.title,120),ing=lines(raw?.ingredients,250),steps=lines(raw?.steps,2000);
  if(!title&&!ing.length&&!steps.length)throw new ScanError('No recipe was found in these photos. Try a clear photo of a printed recipe.');
  const warnings=['AI scan: compare every measurement and instruction with the original before publishing.',...lines(raw?.warnings,400).slice(0,12)];
@@ -26,7 +31,16 @@ export async function scanRecipe(ai,images){
  if(!ai?.run)throw new ScanError('Photo scanning is not configured yet.',503);
  if(!Array.isArray(images)||images.length<1||images.length>3||images.some(s=>typeof s!=='string'||s.length>2000000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(s)))throw new ScanError('Select up to three JPEG photos, each under 1.5 MB after compression.',400);
  let result;
- try{result=await ai.run(MODEL,{messages:[{role:'user',content:[{type:'text',text:prompt},...images.map(url=>({type:'image_url',image_url:{url}}))]}],max_completion_tokens:3500,temperature:0.1,stream:false,store:false});}
- catch(e){const m=String(e?.message||'');if(/3036|429|quota|rate.limit/i.test(m))throw new ScanError('Photo scanning is temporarily unavailable or the daily allowance has been reached. Try again later; manual and URL imports still work.',429);throw new ScanError('Photo scanning could not complete. Try again or enter the recipe manually.',502);}
+ try{result=await ai.run(MODEL,{messages:[{role:'user',content:[{type:'text',text:prompt},...images.map(url=>({type:'image_url',image_url:{url}}))]}],max_completion_tokens:6000,temperature:0.1,stream:false,store:false,chat_template_kwargs:{enable_thinking:false},response_format:{type:'json_object'}});}
+ catch(e){
+  const m=String(e?.message||'');
+  if(/3036|429|quota|rate.limit/i.test(m))throw new ScanError('Photo scanning is temporarily unavailable or the daily allowance has been reached. Try again later; manual and URL imports still work.',429);
+  if(/timeout|timed out|deadline/i.test(m))throw new ScanError('The scanner took too long to respond. Retry the scan; your photos are still selected.',504);
+  if(/image|jpeg|base64|too large|payload|413/i.test(m))throw new ScanError('The scanner could not read one of the photos. Try cropping or retaking it, then scan again.',422);
+  // Log only a provider error code, not the image content, user data, or raw error.
+  console.warn('Recipe scan provider failure',m.match(/\b[1-5]\d{3}\b/)?.[0]||'unknown');
+  throw new ScanError('The recipe scanner is temporarily unavailable. Try again; your photos are still selected.',502);
+ }
  return parseScan(result);
 }
+

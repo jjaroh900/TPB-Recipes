@@ -14,10 +14,10 @@ test('missing times and quantities are not guessed without review warnings',()=>
 });
 test('reject nonrecipe and invalid output',()=>{
  assert.throws(()=>parseScan(response({title:'',ingredients:[],steps:[]})),/No recipe/);
- assert.throws(()=>parseScan({response:'not json'}),/could not finish/);
+ assert.throws(()=>parseScan({response:'not json'}),/incomplete recipe data/);
 });
 test('scan uses only bounded local image data and sends pages together',async()=>{
- let calls=0;const ai={run:async(model,options)=>{calls++;assert.equal(model,MODEL);assert.equal(options.messages[0].content.length,3);return response(fixture)}};
+ let calls=0;const ai={run:async(model,options)=>{calls++;assert.equal(model,MODEL);assert.equal(options.messages[0].content.length,3);assert.equal(options.chat_template_kwargs.enable_thinking,false);assert.equal(options.response_format.type,'json_object');assert.equal(options.max_completion_tokens,6000);return response(fixture)}};
  const photo='data:image/jpeg;base64,/9j/AAAA';
  const result=await scanRecipe(ai,[photo,photo]);assert.equal(result.recipe.title,'Test Pancakes');
  await assert.rejects(()=>scanRecipe(ai,['https://example.com/image.jpg']),/JPEG/);
@@ -26,4 +26,19 @@ test('scan uses only bounded local image data and sends pages together',async()=
 });
 test('quota errors leave other import methods available',async()=>{
  await assert.rejects(()=>scanRecipe({run:async()=>{throw new Error('3036')}},['data:image/jpeg;base64,/9j/AAAA']),e=>e.status===429);
+});
+
+
+test('accepts the provider envelope and structured text responses',()=>{
+ const wrapped={result:response(fixture)};
+ assert.equal(parseScan(wrapped).recipe.title,'Test Pancakes');
+ assert.equal(parseScan({choices:[{message:{content:[{type:'text',text:JSON.stringify(fixture)}]}}]}).recipe.title,'Test Pancakes');
+});
+test('truncated scans give a helpful retry message',()=>{
+ assert.throws(()=>parseScan({choices:[{finish_reason:'length',message:{content:'{"title"'}}]}),/ran out of room/);
+});
+test('timeout and image errors are distinguished',async()=>{
+ const photo='data:image/jpeg;base64,/9j/AAAA';
+ await assert.rejects(()=>scanRecipe({run:async()=>{throw Error('upstream timeout')}},[photo]),e=>e.status===504);
+ await assert.rejects(()=>scanRecipe({run:async()=>{throw Error('invalid image')}},[photo]),e=>e.status===422);
 });
